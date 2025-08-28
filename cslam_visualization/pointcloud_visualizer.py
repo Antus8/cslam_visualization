@@ -182,9 +182,9 @@ class PointCloudVisualizer():
                     if self.check_exists_or_new(robot_id, pcl.keyframe_id):
                         if pcl.keyframe_id in self.pose_graph_viz.robot_pose_graphs[robot_id]:                        
                             tf_to_publish = TransformStamped()
-                            tf_to_publish.header.frame_id = "robot" + str(self.pose_graph_viz.origin_robot_ids[robot_id]) + "_map"
+                            tf_to_publish.header.frame_id = str(self.pose_graph_viz.robot_ids_to_names[self.pose_graph_viz.origin_robot_ids[robot_id]]) + "_map"
                             tf_to_publish.header.stamp = rclpy.time.Time().to_msg()
-                            tf_to_publish.child_frame_id = "robot" + str(robot_id) + "_keyframe" + str(pcl.keyframe_id)
+                            tf_to_publish.child_frame_id = str(self.pose_graph_viz.robot_ids_to_names[robot_id]) + "_keyframe" + str(pcl.keyframe_id)
                             t = self.pose_to_transform(self.pose_graph_viz.robot_pose_graphs[robot_id][pcl.keyframe_id].pose)
                             t = t * self.rotation_to_sensor_frame
                             tf_to_publish.transform = t.to_msg()

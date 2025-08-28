@@ -20,7 +20,10 @@ if __name__ == '__main__':
                         ('produce_mesh', False),
                         ('voxel_size', 0.5),
                         ('rotation_to_sensor_frame', [1.0, 0.0, 0.0, 0.0]),
-                        ('pose_graph_markers_size', 0.1)])
+                        ('pose_graph_markers_size', 0.1),
+                        ('max_nb_robots', '1'),
+                        ('robot_names', 'robot_1')])
+    
     params = {}
     params['nb_colors'] = node.get_parameter(
         'nb_colors').value
@@ -38,6 +41,11 @@ if __name__ == '__main__':
         'pose_graph_markers_size').value
     params['produce_mesh'] = node.get_parameter(
         'produce_mesh').value
+    params['max_nb_robots'] = node.get_parameter(
+        'max_nb_robots').value
+    params['robot_names'] = node.get_parameter(
+        'robot_names').value
+    
     pose_graph_viz = PoseGraphVisualizer(node, params)
     keypoints_viz = []
     if params['enable_keypoints_visualization']:

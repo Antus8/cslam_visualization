@@ -23,6 +23,10 @@ class PoseGraphVisualizer():
         self.timer = self.node.create_timer(
             self.visualizer_update_period_ms_ / 1000.0,
             self.visualization_callback)
+        
+        self.robot_ids_to_names = {}
+        for i in range(len(self.params['robot_names'].split(','))):
+            self.robot_ids_to_names[i] = self.params['robot_names'].split(',')[i]
 
     def pose_graph_callback(self, msg):
         self.origin_robot_ids[msg.robot_id] = msg.origin_robot_id
@@ -41,7 +45,7 @@ class PoseGraphVisualizer():
         for robot_id, pose_graph in self.robot_pose_graphs.items():
             color = self.colors[robot_id % self.nb_colors]
             marker = Marker()
-            marker.header.frame_id = "robot" + str(self.origin_robot_ids[robot_id]) + "_map"
+            marker.header.frame_id = str(self.robot_ids_to_names[self.origin_robot_ids[robot_id]]) + "_map"
             marker.header.stamp = rclpy.time.Time().to_msg()
             marker.ns = "poses"
             marker.id = robot_id
@@ -63,7 +67,7 @@ class PoseGraphVisualizer():
         for robot_id, pose_graph in self.robot_pose_graphs.items():
             color = self.colors[robot_id % self.nb_colors]
             marker = Marker()
-            marker.header.frame_id = "robot" + str(self.origin_robot_ids[robot_id]) + "_map"
+            marker.header.frame_id = str(self.robot_ids_to_names[self.origin_robot_ids[robot_id]]) + "_map"
             marker.header.stamp = rclpy.time.Time().to_msg()
             marker.ns = "edges"
             marker.id = robot_id

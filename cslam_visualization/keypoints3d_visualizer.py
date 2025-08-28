@@ -65,7 +65,7 @@ class Keypoints3DVisualizer():
                     if self.check_exists_or_new(robot_id, keypoints.keyframe_id):
                         color = self.pose_graph_viz.colors[robot_id % self.pose_graph_viz.nb_colors]
                         marker = Marker()
-                        marker.header.frame_id = "robot" + str(self.pose_graph_viz.origin_robot_ids[robot_id]) + "_map"
+                        marker.header.frame_id = str(self.pose_graph_viz.robot_ids_to_names[self.pose_graph_viz.origin_robot_ids[robot_id]]) + "_map"
                         marker.header.stamp = rclpy.time.Time().to_msg()
                         marker.ns = "keypoints_robot" + str(robot_id)
                         marker.id = keypoints.keyframe_id

@@ -14,7 +14,10 @@ def launch_setup(context, *args, **kwargs):
     visualization_node = Node(package='cslam_visualization',
                                executable='visualization_node.py',
                                name='cslam_visualization',
-                               parameters=[LaunchConfiguration('config')])
+                               parameters=[LaunchConfiguration('config'),
+                                           {'max_nb_robots': LaunchConfiguration('max_nb_robots').perform(context)},
+                                           {'robot_names': LaunchConfiguration('robot_names').perform(context)}])
+    
     print(LaunchConfiguration('rviz_config').perform(context))
     rviz_node = Node(package='rviz2',
             namespace='',
@@ -55,5 +58,7 @@ def generate_launch_description():
                                   LaunchConfiguration('rviz_config_file')
                               ],
                               description=''),
+        DeclareLaunchArgument('max_nb_robots', default_value='1', description='Max number of robots in the system.'),
+        DeclareLaunchArgument('robot_names', default_value='robot_1,robot_2', description='List of robot names, comma-separated'),
         OpaqueFunction(function=launch_setup)
     ])
