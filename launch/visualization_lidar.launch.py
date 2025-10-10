@@ -44,7 +44,7 @@ def generate_launch_description():
                               default_value='lidar.yaml',
                               description=''),
         DeclareLaunchArgument('rviz_config_file',
-                              default_value='lidar.rviz',
+                              default_value='s3e_config.rviz',
                               description=''),
         DeclareLaunchArgument('config',
                               default_value=[

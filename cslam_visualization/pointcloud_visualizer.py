@@ -1,5 +1,6 @@
 import rclpy
 from rclpy.node import Node
+from rclpy.time import Duration
 import numpy as np
 
 from cslam_common_interfaces.msg import VizPointCloud
@@ -36,6 +37,7 @@ class PointCloudVisualizer():
         self.previous_poses = {}
         self.tfs_to_publish = []
         self.markers_to_publish = []
+        self.pointclouds_to_publish = []
         self.pointclouds_keys_published = set()
         self.tf_broadcaster = TransformBroadcaster(self.node)
 
@@ -78,11 +80,11 @@ class PointCloudVisualizer():
         color.a = 1.0
         return color
 
-    def pointcloud_to_marker(self, robot_id, keyframe_id, pointcloud):
+    def pointcloud_to_marker(self, robot_id, keyframe_id, pointcloud, ts):
         """Converts a pointcloud to a marker"""
         marker = Marker()
         marker.header.frame_id = pointcloud.header.frame_id
-        marker.header.stamp = pointcloud.header.stamp
+        marker.header.stamp = ts
         marker.type = Marker.SPHERE_LIST #Marker.POINTS
         marker.action = Marker.ADD
         marker.scale.x = self.params["voxel_size"]
@@ -102,6 +104,7 @@ class PointCloudVisualizer():
         marker.frame_locked = True
         marker.ns = "keypoints_robot" + str(robot_id)
         marker.id = keyframe_id
+
         return marker                      
 
     def pointcloud_to_mesh_marker(self, robot_id, keyframe_id, pointcloud):
@@ -154,10 +157,12 @@ class PointCloudVisualizer():
                 marker.points.append(pt)
                 marker.colors.append(colors[triangle[i]])
         
-        marker.frame_locked = True
+        marker.frame_locked = False
         marker.ns = "keypoints_robot" + str(robot_id)
         marker.id = keyframe_id
-        return marker 
+        return marker
+
+
 
     def check_exists_or_new(self, robot_id, keyframe_id):
         if robot_id not in self.previous_poses:
@@ -169,47 +174,85 @@ class PointCloudVisualizer():
         new = self.pose_graph_viz.robot_pose_graphs[robot_id][keyframe_id].pose.position
         previous = self.previous_poses[robot_id][keyframe_id].pose.position
         dist = np.linalg.norm([new.x-previous.x, new.y-previous.y, new.z-previous.z])
-        if dist > 1e-1:
+        if dist > 1e-2:
             return True
         return False
 
+    def check_moved_over_threshold(self, robot_id, keyframe_id):
+        new = self.pose_graph_viz.robot_pose_graphs[robot_id][keyframe_id].pose.position
+        previous = self.previous_poses[robot_id][keyframe_id].pose.position
+        dist = np.linalg.norm([new.x-previous.x, new.y-previous.y, new.z-previous.z])
+        if dist > 1e-2:
+            return True
+        
+        return False
+
+
+
+
     def keyframe_pointcloud_to_pose_pointcloud(self):
-        """Offsets the pointclouds to the robot poses"""
+        """Offsets the pointclouds to the robot poses
+        self.pointlocuds contain 
+            - uint32 robot_id
+            - uint32 keyframe_id
+            - sensor_msgs/PointCloud2 pointcloud
+        """
+        updated_pose_graphs = self.pose_graph_viz.robot_pose_graphs
+        now = rclpy.time.Time().to_msg()
         # Nodes (poses)
         for robot_id, sensor_data in self.pointclouds.items():
-            if robot_id in self.pose_graph_viz.robot_pose_graphs:
+            if robot_id in updated_pose_graphs:
                 for pcl in sensor_data:
-                    if self.check_exists_or_new(robot_id, pcl.keyframe_id):
-                        if pcl.keyframe_id in self.pose_graph_viz.robot_pose_graphs[robot_id]:                        
-                            tf_to_publish = TransformStamped()
-                            tf_to_publish.header.frame_id = str(self.pose_graph_viz.robot_ids_to_names[self.pose_graph_viz.origin_robot_ids[robot_id]]) + "_map"
-                            tf_to_publish.header.stamp = rclpy.time.Time().to_msg()
-                            tf_to_publish.child_frame_id = str(self.pose_graph_viz.robot_ids_to_names[robot_id]) + "_keyframe" + str(pcl.keyframe_id)
-                            t = self.pose_to_transform(self.pose_graph_viz.robot_pose_graphs[robot_id][pcl.keyframe_id].pose)
-                            t = t * self.rotation_to_sensor_frame
-                            tf_to_publish.transform = t.to_msg()
+                    if self.check_exists_or_new(robot_id, pcl.keyframe_id) and pcl.keyframe_id in updated_pose_graphs[robot_id]:
+                        tf_to_publish = self.get_transform_from_relative_pose(now, updated_pose_graphs[robot_id][pcl.keyframe_id].pose, robot_id, pcl.keyframe_id)
+                        self.tfs_to_publish.append(tf_to_publish)
+                        
+                        pcl.pointcloud.header.stamp = tf_to_publish.header.stamp
+                        pcl.pointcloud.header.frame_id = tf_to_publish.child_frame_id
 
-                            pcl.pointcloud.header.stamp = tf_to_publish.header.stamp
-                            pcl.pointcloud.header.frame_id = tf_to_publish.child_frame_id
+                        marker = Marker()
+                        marker = self.pointcloud_to_marker(robot_id, pcl.keyframe_id, pcl.pointcloud, now)
+                        self.markers_to_publish.append(marker)
 
-                            marker = Marker()
-                            if self.params["produce_mesh"]:
-                                marker = self.pointcloud_to_mesh_marker(robot_id, pcl.keyframe_id, pcl.pointcloud)
-                            else:
-                                marker = self.pointcloud_to_marker(robot_id, pcl.keyframe_id, pcl.pointcloud)
+                        self.pointclouds[robot_id].remove(pcl)
 
-                            self.markers_to_publish.append(marker)
-                            self.tfs_to_publish.append(tf_to_publish)
-                            self.previous_poses = copy.deepcopy(self.pose_graph_viz.robot_pose_graphs)
-                            self.pointclouds[robot_id].remove(pcl)
+        self.check_update_previous_keyframes(updated_pose_graphs, now)
+        self.previous_poses = copy.deepcopy(updated_pose_graphs)
+
+
+
+    def check_update_previous_keyframes(self, updated_pose_graphs, ts):
+        # Loop over previously added pointclouds. If there is a significant drift publish new transform to update markers poition in the map
+
+        for ns, kf_id in self.pointclouds_keys_published:
+            robot_id = int(ns.split("keypoints_robot")[1])
+            
+            if self.check_moved_over_threshold(robot_id, kf_id) and kf_id in updated_pose_graphs[robot_id]:
+                tf_to_publish = self.get_transform_from_relative_pose(ts, updated_pose_graphs[robot_id][kf_id].pose, robot_id, kf_id)
+                self.tfs_to_publish.append(tf_to_publish)
+                
+
+    def get_transform_from_relative_pose(self, ts, pose, robot_id, keyframe_id):
+        tf_to_publish = TransformStamped()
+        tf_to_publish.header.frame_id = str(self.pose_graph_viz.robot_ids_to_names[self.pose_graph_viz.origin_robot_ids[robot_id]]) + "_map"
+        tf_to_publish.header.stamp = ts
+        tf_to_publish.child_frame_id = str(self.pose_graph_viz.robot_ids_to_names[robot_id]) + "_keyframe" + str(keyframe_id)
+        t = self.pose_to_transform(pose)
+        t = t * self.rotation_to_sensor_frame
+        tf_to_publish.transform = t.to_msg()
+
+        return tf_to_publish
+    
 
     def visualization_callback(self):
         self.keyframe_pointcloud_to_pose_pointcloud()
-        self.node.get_logger().info("Publishing " + str(len(self.markers_to_publish)) + " pointclouds.")
+        for tf in self.tfs_to_publish:
+            self.tf_broadcaster.sendTransform(tf)
+
+        # self.node.get_clock().sleep_for(Duration(seconds=1, nanoseconds=0)) # TODO: try to remove this too
+
         for pc in self.markers_to_publish:
             self.pointclouds_keys_published.add((pc.ns, pc.id))
             self.markers_publisher.publish(pc)
-        for tf in self.tfs_to_publish:
-            self.tf_broadcaster.sendTransform(tf)
         self.markers_to_publish = []
-        
+        self.tfs_to_publish = []
